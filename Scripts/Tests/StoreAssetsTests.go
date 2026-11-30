@@ -31,7 +31,7 @@ func TestPanghuAssetRequestsAvoidDefaultAgent403(t *testing.T) {
 		if request.URL.String() != macOSRestoreURL {
 			t.Fatalf("unexpected asset URL: %s", request.URL)
 		}
-		if request.UserAgent() != "panghu/1.0" {
+		if request.UserAgent() == "" || strings.HasPrefix(request.UserAgent(), "Go-http-client/") {
 			return panghuRangeResponse(http.StatusForbidden, "", "Forbidden"), nil
 		}
 		value := request.Header.Get("Range")
@@ -77,8 +77,7 @@ func TestPanghuAssetRequestsStillRejectInvalidRanges(t *testing.T) {
 	}
 }
 
-// Explicit online check prepares the pinned public resources needed for
-// authentication (using a verified cache if available), without an Apple account.
+// Exercise cold preparation even on machines with an existing asset cache.
 func TestPanghuLiveAssets(t *testing.T) {
 	if os.Getenv("PASTEL_TEST_APPLE_ASSETS") != "1" {
 		t.Skip("set PASTEL_TEST_APPLE_ASSETS=1 to verify public Apple resources online")
@@ -86,7 +85,7 @@ func TestPanghuLiveAssets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	started := time.Now()
-	if _, err := Load(ctx); err != nil {
+	if _, err := resolveRemoteImage(ctx); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("All pinned Apple authentication assets prepared and verified in %s", time.Since(started))

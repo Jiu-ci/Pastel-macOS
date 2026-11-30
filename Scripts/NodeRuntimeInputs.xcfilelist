@@ -21,3 +21,5 @@ $(SRCROOT)/Scripts/StoreHelper.entitlements
 $(SRCROOT)/Scripts/BundleNodeRuntime.sh
 $(SRCROOT)/Scripts/VerifyDeviceGUIDImplementation.sh
 $(SRCROOT)/Scripts/VerifyMacOSCompatibility.py
+$(SRCROOT)/NodeProject/src/resumable-download.js
+$(SRCROOT)/StoreHelper/ipatool/LICENSE

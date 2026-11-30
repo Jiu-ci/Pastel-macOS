@@ -1,9 +1,8 @@
 # Pastel Store Helper
 
-The helper pins ipatool to `v2.8.0` (`72c47d538b72`, 2026-11-08), including
-native Store AMD/Anisette provisioning and commerce request proofs. This version
-also sends the current Store User-Agent when acquiring a free App license; the
-older default User-Agent can incorrectly produce a password-token-expired error.
+The helper uses the vendored ipatool source under `StoreHelper/ipatool`.
+`upstream.json` pins revision `3b02b4c55576` following v2.8.1, which includes
+the Store authentication changes and scoped storefront lookup used by Pastel 20261119.
 
 Rebuild the executable shipped with Xcode after changing this directory:
 
@@ -17,14 +16,11 @@ target to 15.0 and rejects a rebuilt binary requiring a newer OS. Do not copy
 the upstream prebuilt helper without rebuilding and checking its minimum OS. Xcode's existing bundle phase decompresses and signs this
 archive; changing Go sources alone does not update the shipped executable.
 
-`Scripts/StoreHelperGo.py` copies the pinned module to a temporary directory,
-verifies the source digest, and applies `patches/ipatool-v2.8.0-assets.patch`.
-The patch identifies public restore-image range requests with `panghu/1.0`:
-some Apple CDN edges reject Go's default User-Agent with HTTP 403. It preserves
-the pinned URL, range validation, file sizes, and SHA-256 checks. Store login
-headers and the global HTTP transport are unchanged. The module cache stays
-intact, and dependency updates require reviewing the patch and pinned digest.
-Use the wrapper for builds/tests; a direct `go build` omits the patch.
+`Scripts/StoreHelperGo.py` checks the module directory resolved by Go, the
+pinned revision and the SHA-256 of the reviewed range reader. This source sets
+the public restore-image User-Agent on both the probe and subsequent requests.
+Use the wrapper when building or testing. It includes the fork's asset tests
+through a temporary Go overlay. Review these checks with each dependency update.
 
 The macOS version named in asset errors identifies the emulated framework
 profile. It does not change this fork's macOS 15.0 minimum host requirement.
@@ -37,18 +33,20 @@ account-scoped cookies are AES-GCM encrypted under
 Passwords are never persisted by the helper. Cookie state is saved even when
 login returns a 2FA challenge, so the next process can continue verification.
 State files use atomic replacement and mode 0600 inside a mode 0700 directory.
-A lock per device protects login and commerce authorization, with a 20-second
-maximum wait. `transferOperatingSystem` releases it before the pinned upstream
-opens the package destination and sends its CDN request. File transfers and IPA
-processing therefore run concurrently. Authentication state/cookies are committed
-before release; a completed older transfer cannot overwrite a newer login's state.
-The upstream's `kbsync-v1` proof cache is also encrypted and reused.
+A lock per device protects login and commerce authorization. Native downloads
+use `prepareNative`: the helper returns a signed URL and private authorization
+payload, saves state and exits before any file transfer. `finalizeNative` only
+rewrites the local IPA, does not acquire the authentication lock, and exits if
+its owning app disappears. Legacy CLI `download` remains available and releases
+the lock before transfer. The `kbsync-v1` proof cache remains encrypted.
 
-Helpers emit credential-free phase markers. Node enforces phase deadlines and a
-120-second transfer inactivity limit, forwards cancellation, and force-kills a
-helper that ignores termination. The Swift UI displays preparation/authorization
-instead of 0% before actual bytes arrive. Initial upstream asset preparation may
-still take several minutes on a slow connection; its deadline is ten minutes.
+Swift owns a cancellation-aware authentication queue (one), file-transfer queue
+(three) and packaging queue (one). `URLSession` streams to a durable raw archive,
+using Range/If-Range, bounded network retries and a single signed-URL refresh.
+It verifies the checksum, packages locally, then atomically publishes the IPA.
+No Node or Go process stays alive for the main file transfer. Node remains a
+compatibility adapter for Apple sessions, free-license confirmation and catalog
+queries; its final preparation response is private IPC, never a task log.
 
 Only structured `-5000` credential rejection without a submitted code is labeled
 `INVALID_CREDENTIALS`. When a code was submitted, the same response cannot tell
@@ -64,8 +62,9 @@ MACOSX_DEPLOYMENT_TARGET=15.0 python3 Scripts/StoreHelperGo.py test -mod=readonl
 python3 Scripts/StoreHelperGo.py --upstream test -mod=readonly -race ./internal/sap/assets
 ```
 
-Optional online preparation check from the repository root (public resources
-only, uses the normal verified asset cache, no Apple account credentials):
+Optional cold preparation check from the repository root. It reads the public
+image from Apple and verifies the resources independently of local account state
+and the existing asset cache.
 
 ```sh
 PASTEL_TEST_APPLE_ASSETS=1 python3 Scripts/StoreHelperGo.py --upstream test \
@@ -75,3 +74,46 @@ PASTEL_TEST_APPLE_ASSETS=1 python3 Scripts/StoreHelperGo.py --upstream test \
 Real-account login, code delivery, and an authorized IPA download still require
 manual verification against Apple's service. Unit tests use synthetic responses
 and never read the user's saved Apple credentials.
+
+
+Managed downloads use a stable, account-scoped `.pastel-partials/<task hash>`
+workspace beneath the download folder. Preparation pins the external version.
+Pause retains downloaded bytes; cancellation removes the workspace only after
+its writer stops. Existing helper partial files are migrated on first resume.
+The journal stores credential-free configuration and progress. Running tasks
+resume on relaunch; manually paused tasks remain paused. Generation IDs reject
+late events, and an immediate resume waits until the cancelled writer closes.
+
+Checks (repository root):
+
+```sh
+python3 Scripts/Tests/NativeDownloadTests.py
+python3 Scripts/Tests/DownloadResumeTests.py
+```
+
+## Upstream monitoring
+
+`upstream.json` records the exact base, applied patches and reviewed head. See
+`ipatool/PASTEL-PATCH.md` for the native download adapter and storefront changes.
+`.github/workflows/store-upstream.yml` checks the latest release and main branch
+every twelve hours (or manually). A changed head is staged in a disposable CI
+checkout, then the helper and native transfer tests run. One issue per revision
+links the diff and test result. GitHub Actions must be enabled and the workflow
+must be pushed to the default branch before scheduling takes effect. Notification
+delivery follows the maintainer's GitHub notification preferences.
+
+The monitor never changes installed components, merges changes, or publishes a
+release. Passing fixture tests cannot verify real Apple login, 2FA delivery or
+account licensing. After review and an authorized real-account smoke test,
+update the manifest and source digest, rebuild `node/bin/store-helper.gz`, and
+package the arm64 DMG with `Scripts/BuildAdHocDMG.sh`. The fork's release
+workflow publishes that DMG when a release tag is pushed.
+
+Read-only local check:
+
+```sh
+python3 Scripts/CheckStoreUpstream.py
+```
+
+Use `GH_TOKEN` when API rate limiting requires authentication. `--stage` replaces
+the vendored source with a candidate and is intended for disposable CI checkouts.
