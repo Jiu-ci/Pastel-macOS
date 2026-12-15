@@ -1,8 +1,9 @@
 # Pastel Store Helper
 
 The helper uses the vendored ipatool source under `StoreHelper/ipatool`.
-`upstream.json` pins revision `3b02b4c55576` following v2.8.1, which includes
-the Store authentication changes and scoped storefront lookup used by Pastel 20261119.
+`upstream.json` pins revision `c06da8805a20` following v2.8.1. This includes
+structured login errors, bounded authentication asset requests and the terms
+acceptance HTTP 401 refresh signal.
 
 Rebuild the executable shipped with Xcode after changing this directory:
 
@@ -41,14 +42,15 @@ its owning app disappears. Legacy CLI `download` remains available and releases
 the lock before transfer. The `kbsync-v1` proof cache remains encrypted.
 
 Swift owns a cancellation-aware authentication queue (one), file-transfer queue
-(three) and packaging queue (one). `URLSession` streams to a durable raw archive,
+(1–10, default three) and packaging queue (one). `URLSession` streams to a durable raw archive,
 using Range/If-Range, bounded network retries and a single signed-URL refresh.
 It verifies the checksum, packages locally, then atomically publishes the IPA.
 No Node or Go process stays alive for the main file transfer. Node remains a
 compatibility adapter for Apple sessions, free-license confirmation and catalog
 queries; its final preparation response is private IPC, never a task log.
 
-Only structured `-5000` credential rejection without a submitted code is labeled
+An explicit `ErrInvalidAuthCode` maps to `AUTH_CODE_INVALID`. Structured
+credential rejection (`ErrInvalidCredentials` or `-5000`) without a code is labeled
 `INVALID_CREDENTIALS`. When a code was submitted, the same response cannot tell
 which part was rejected and is labeled `AUTH_VERIFICATION_FAILED`. An explicit
 upstream challenge is `AUTH_CODE_REQUIRED`; protocol/transport/storage errors
@@ -94,12 +96,16 @@ python3 Scripts/Tests/DownloadResumeTests.py
 ## Upstream monitoring
 
 `upstream.json` records the exact base, applied patches and reviewed head. See
-`ipatool/PASTEL-PATCH.md` for the native download adapter and storefront changes.
+`ipatool/PASTEL-PATCH.md` for the native download adapter and test patches.
 `.github/workflows/store-upstream.yml` checks the latest release and main branch
 every twelve hours (or manually). A changed head is staged in a disposable CI
-checkout, then the helper and native transfer tests run. One issue per revision
-links the diff and test result. GitHub Actions must be enabled and the workflow
-must be pushed to the default branch before scheduling takes effect. Notification
+checkout. The monitor retains the patched parallel download fixture only when
+the candidate test matches its reviewed upstream SHA-256. Changed upstream tests
+run as supplied. Check the Actions summary for the diff and validation result.
+With Issues enabled, the monitor also opens one review issue per revision.
+Disabling Issues does not suppress compatibility or API failures. GitHub Actions
+must be enabled and the workflow must be pushed to the default branch before
+scheduling takes effect. Notification
 delivery follows the maintainer's GitHub notification preferences.
 
 The monitor never changes installed components, merges changes, or publishes a

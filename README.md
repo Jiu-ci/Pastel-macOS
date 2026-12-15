@@ -38,8 +38,8 @@
 - 管理下载资料库，支持在访达中显示、共享与隔空投送。
 - macOS 26 保留 Liquid Glass；macOS 15 使用兼容的材质、按钮和布局。
 - macOS 15 停用可能触发 `TooltipResponder / AttributeGraph` 崩溃的 SwiftUI 悬停提示，保留辅助功能提示。
-- 同步上游 20261119 的部分 Apple 账户登录、商店地区解析和获取 App 修复，使用按 macOS 15 编译的 StoreHelper。
-- 原生下载支持并发传输、暂停、取消及退出后续传。手动暂停的任务会保留进度，等待手动继续。
+- 同步上游 20261202 的跨区搜索语言和下载控制，使用按 macOS 15 编译的 StoreHelper，区分验证码无效和账户凭据被拒绝。
+- 原生下载支持在设置中调整同时下载数量（1–10，默认 3）、暂停、取消及退出后续传。文件名包含 App 名称和可用的版本号。手动暂停的任务会保留进度，等待手动继续。
 - 修复首次准备 Apple 认证资源时 Go 默认请求标识导致的 CDN 403，保留分段读取和文件完整性校验。资源报错中的 macOS 27 是认证组件使用的框架版本，App 最低系统仍为 macOS 15。
 - 设备 GUID 在进程内缓存并使用上游的文件存储方案；登录成功需确认加密会话已保存，取消后的旧登录回调不会干扰新登录。
 - 下载接口的空 HTTP 403 不再被一律判定为“账户会话失效”，日志保留接口名称、状态码等诊断信息。
@@ -83,8 +83,8 @@ sh Scripts/BuildAdHocDMG.sh
 3. 推送 `Pastel<版本>` 标签，自动触发构建、测试和 Release 发布。例如本次适配版本：
 
 ```bash
-git tag Pastel20261119.1
-git push origin Pastel20261119.1
+git tag Pastel20261202.1
+git push origin Pastel20261202.1
 ```
 
 也可在 Actions 中选择 **Release → Run workflow**，输入已推送的标签。标签必须与代码中的版本匹配；构建或校验失败时不会发布。成功后 Release 只有一个 DMG 附件，SHA-256 校验值写入发布说明。已发布的 Release 不会被自动覆盖。
@@ -95,8 +95,11 @@ git push origin Pastel20261119.1
 
 项目维护规则见 [AGENTS.md](AGENTS.md)。上游最低要求 macOS 26，本 fork 必须保持 macOS 15.0；每次同步都要检查兼容层、认证状态、内嵌二进制和独立更新源。
 
+[Store 上游监控](.github/workflows/store-upstream.yml) 检查 ipatool 的正式版和主分支，不自动合并或发布。检测到变化后，在 Actions 摘要查看差异和兼容性结果；仅在仓库启用 Issues 时创建审核提醒。关闭 Issues 不影响测试，兼容性失败仍会标红。
+
 ## 更新记录
 
+- [20261202.1：下载并发设置、跨区搜索与认证组件更新](release-notes/20261202.1/release-notes.md)
 - [20261119.1：同步 Apple 账户认证修复与原生断点续传](release-notes/20261119.1/release-notes.md)
 - [20261109.2：修复 Apple 认证资源下载 403](release-notes/20261109.2/release-notes.md)
 - [20261109.1：同步上游登录与下载修复](release-notes/20261109.1/release-notes.md)

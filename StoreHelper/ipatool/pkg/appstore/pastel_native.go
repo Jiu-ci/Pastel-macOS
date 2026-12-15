@@ -34,6 +34,7 @@ func PrepareNativeDownload(store AppStore, input DownloadInput) (NativeDownloadP
 	if input.Platform == PlatformMacOS {
 		return NativeDownloadPlan{}, errors.New("native downloads currently support IPA packages")
 	}
+	t.prewarmStoreAMD(input.Context)
 	macAddr, err := t.machine.MacAddress()
 	if err != nil {
 		return NativeDownloadPlan{}, fmt.Errorf("failed to get mac address: %w", err)
@@ -142,16 +143,10 @@ func FinalizeNativeDownload(plan NativeDownloadPlan, account Account, rawPath, a
 			return DownloadOutput{}, err
 		}
 	}
-	if err = t.applyPatches(payload.Item, account, rawPath, destination, artwork); err != nil {
+	// Write metadata and licenses in a single pass. Never touch destination +
+	// ".tmp": for a display name of "download" it is the resumable archive.
+	if err = t.applyPatchesWithSinfs(payload.Item, account, rawPath, destination, artwork, true); err != nil {
 		return DownloadOutput{}, err
 	}
-	// Upstream opens the SINF staging file without O_TRUNC. An interrupted
-	// rewrite must not leave a longer old ZIP tail in the resumed output.
-	if err = os.Remove(destination + ".tmp"); err != nil && !os.IsNotExist(err) {
-		return DownloadOutput{}, err
-	}
-	if err = t.ReplicateSinf(ReplicateSinfInput{Sinfs: payload.Item.Sinfs, PackagePath: destination}); err != nil {
-		return DownloadOutput{}, err
-	}
-	return DownloadOutput{DestinationPath: destination}, nil
+	return DownloadOutput{DestinationPath: destination, SinfsApplied: true}, nil
 }

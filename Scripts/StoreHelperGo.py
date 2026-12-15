@@ -28,7 +28,7 @@ def main():
     ))
     manifest = json.loads((project / "upstream.json").read_text())
     if (module["Version"] != manifest["version"] or Path(module["Dir"]).resolve() != vendor
-            or manifest["revision"] != "3b02b4c55576562f2a55284cda9db9a4411d3067"):
+            or manifest["revision"] != "c06da8805a2093484781bdcf39d9995a6362b530"):
         sys.exit("Review the vendored Store source and asset tests before changing the pin.")
     assets = vendor / "internal/sap/assets"
     expected = "26651bdfe5432fe9a49d293a5d7ba9e676c572cd032c5e239c9e72454d688ae7"

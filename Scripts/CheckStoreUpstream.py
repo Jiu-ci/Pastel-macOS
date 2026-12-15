@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only by default. CI stages candidate sources in its disposable checkout."""
-import argparse, io, json, os, pathlib, re, shutil, tarfile, tempfile, urllib.request
+import argparse, hashlib, io, json, os, pathlib, re, shutil, tarfile, tempfile, urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def api(path):
@@ -36,6 +36,15 @@ def stage(repository, revision):
         for name in ('pkg','internal','go.mod','go.sum','LICENSE'):
             source=target/name
             if not source.exists(): raise ValueError('Incomplete upstream source: '+name)
+        # Keep the race-free, dispatch-ordered fixture only for the exact
+        # reviewed upstream test. Never replace new assertions from a candidate.
+        fixture = pathlib.Path('pkg/appstore/appstore_download_parallel_test.go')
+        upstream_test = target / fixture
+        if upstream_test.is_file() and hashlib.sha256(upstream_test.read_bytes()).hexdigest() == (
+            '367aa383ae26a56292ddaeda4bc23f57edac2db66f990bf27e2ec465f9a5da45'
+        ):
+            shutil.copyfile(destination / fixture, upstream_test)
+            print('Using reviewed parallel download test fixture.')
         # Update files in place: removing/replacing entire directories can
         # produce iCloud conflict copies in a developer's synced checkout.
         expected={p.relative_to(target) for p in target.rglob('*') if p.is_file()}

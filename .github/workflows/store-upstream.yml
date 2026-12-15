@@ -62,7 +62,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Record one review issue per upstream revision
+      - name: Summarize validation and notify via Issues when enabled
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -76,9 +76,6 @@ jobs:
           import json, os, subprocess
           revision=os.environ['REVISION']
           title='Store upstream review: '+revision[:12]
-          issues=json.loads(subprocess.check_output(['gh','issue','list','--state','all','--search',title+' in:title','--json','title']))
-          if any(issue['title']==title for issue in issues):
-              print('This revision already has a review issue.'); raise SystemExit(0)
           body=('Upstream release: '+os.environ['RELEASE']+'\n\nRevision: `'+revision+'`\n\n'
                 '[Source changes]('+os.environ['COMPARE']+')\n\nCompatibility result: **'+os.environ['VALIDATION']+'**. '
                 '[Validation run]('+os.environ['RUN_URL']+')\n\n'
@@ -86,5 +83,17 @@ jobs:
                 'then rebuild the bundled helper and publish a signed Pastel update. '
                 'Passing synthetic checks does not prove Apple login or 2FA delivery. '
                 'No user installation or release feed has been changed.')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print(f'## {title}\n\n{body}', file=summary)
+              repo = os.environ['GH_REPO']
+              enabled = subprocess.check_output(['gh', 'api', f'repos/{repo}', '--jq', '.has_issues'], text=True).strip()
+              if enabled == 'false':
+                  print('\nIssues are disabled; review this summary instead.', file=summary)
+                  raise SystemExit(0)
+              if enabled != 'true':
+                  raise SystemExit('Unable to determine repository Issues status.')
+          issues=json.loads(subprocess.check_output(['gh','issue','list','--state','all','--search',title+' in:title','--json','title']))
+          if any(issue['title']==title for issue in issues):
+              print('This revision already has a review issue.'); raise SystemExit(0)
           subprocess.run(['gh','issue','create','--title',title,'--body',body],check=True)
           PY

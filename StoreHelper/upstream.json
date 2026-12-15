@@ -1,8 +1,12 @@
 {
   "repository": "majd/ipatool",
   "version": "v2.8.1",
-  "revision": "3b02b4c55576562f2a55284cda9db9a4411d3067",
-  "reviewedRevision": "3b02b4c55576562f2a55284cda9db9a4411d3067",
-  "patches": [],
+  "revision": "c06da8805a2093484781bdcf39d9995a6362b530",
+  "reviewedRevision": "c06da8805a2093484781bdcf39d9995a6362b530",
+  "patches": [
+    "pkg/appstore/pastel_native.go",
+    "pkg/appstore/appstore_download_parallel_test.go",
+    "pkg/appstore/appstore_download_artwork_test.go"
+  ],
   "deferred": []
 }

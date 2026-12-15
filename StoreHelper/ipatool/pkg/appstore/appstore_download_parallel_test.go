@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	apphttp "github.com/majd/ipatool/v2/pkg/http"
 	"github.com/majd/ipatool/v2/pkg/util/operatingsystem"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -49,12 +50,31 @@ type parallelDownloadFixture struct {
 	handler  http.HandlerFunc
 }
 
+// A cancelled bounded request may reach the server after the fallback. Record
+// dispatch order at the client, before the transport can reorder requests.
+type recordingDownloadClient struct {
+	apphttp.Client[any]
+	fixture *parallelDownloadFixture
+}
+
+func (c recordingDownloadClient) Do(request *http.Request) (*http.Response, error) {
+	f := c.fixture
+	f.mu.Lock()
+	f.requests = append(f.requests, downloadFixtureRequest{
+		rangeHeader: request.Header.Get("Range"),
+		validator:   request.Header.Get("If-Range"),
+	})
+	f.mu.Unlock()
+	return c.Client.Do(request)
+}
+
 func newParallelDownloadFixture(size int64) *parallelDownloadFixture {
 	fixture := &parallelDownloadFixture{
 		size:  size,
 		path:  filepath.Join(GinkgoT().TempDir(), "app.ipa.tmp"),
-		store: &appstore{httpClient: newDownloadTestClient(), os: operatingsystem.New()},
+		store: &appstore{os: operatingsystem.New()},
 	}
+	fixture.store.httpClient = recordingDownloadClient{newDownloadTestClient(), fixture}
 
 	fixture.setHandler(func(writer http.ResponseWriter, request *http.Request) {
 		fixture.serve(writer, request, 1, `"fixture"`)
@@ -72,10 +92,6 @@ func newParallelDownloadFixture(size int64) *parallelDownloadFixture {
 		}
 
 		fixture.mu.Lock()
-		fixture.requests = append(fixture.requests, downloadFixtureRequest{
-			rangeHeader: request.Header.Get("Range"),
-			validator:   request.Header.Get("If-Range"),
-		})
 		handler := fixture.handler
 		fixture.mu.Unlock()
 

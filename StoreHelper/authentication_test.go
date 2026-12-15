@@ -28,10 +28,13 @@ func TestAuthenticationErrors(t *testing.T) {
 		code, want string
 	}{
 		{"explicit 2FA", fmt.Errorf("login: %w", appstore.ErrAuthCodeRequired), "", "AUTH_CODE_REQUIRED"},
+		{"credential sentinel", fmt.Errorf("login: %w", appstore.ErrInvalidCredentials), "", "INVALID_CREDENTIALS"},
+		{"ambiguous rejection", appstore.NewErrorWithMetadata(appstore.ErrInvalidCredentials, nil), "123456", "AUTH_VERIFICATION_FAILED"},
+		{"unstructured rejection", errors.New("invalid credentials"), "", "AUTH_FAILED"},
 		{"wrong password", rejected, "", "INVALID_CREDENTIALS"},
 		{"password plus code rejected", rejected, "123456", "AUTH_VERIFICATION_FAILED"},
-		{"invalid code", errors.New("apple did not complete verification; try a fresh 2FA code"), "123456", "AUTH_CODE_INVALID"},
-		{"bad code format", errors.New("2FA code must contain exactly six digits"), "12", "AUTH_CODE_INVALID"},
+		{"invalid code", appstore.NewErrorWithMetadata(appstore.ErrInvalidAuthCode, nil), "123456", "AUTH_CODE_INVALID"},
+		{"bad code format", fmt.Errorf("login: %w", appstore.ErrInvalidAuthCode), "12", "AUTH_CODE_INVALID"},
 		{"disabled account", appstore.NewErrorWithMetadata(errors.New("account is disabled"), nil), "", "ACCOUNT_DISABLED"},
 		{"no-content server response", &apphttp.UnexpectedResponseError{StatusCode: 204}, "", "AUTH_SERVICE_ERROR"},
 		{"transport failure during 2FA", &apphttp.TransportError{Err: errors.New("connection reset")}, "123456", "AUTH_SERVICE_ERROR"},

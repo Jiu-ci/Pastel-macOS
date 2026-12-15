@@ -26,14 +26,23 @@ func loginErrorCode(err error, authCode string) string {
 	if errors.As(err, &responseErr) || errors.As(err, &transportErr) || errors.As(err, &networkErr) {
 		return "AUTH_SERVICE_ERROR"
 	}
-	// These errors are not exported sentinels in the pinned upstream version.
-	switch err.Error() {
-	case "apple did not complete verification; try a fresh 2FA code", "2FA code must contain exactly six digits":
+	if errors.Is(err, appstore.ErrInvalidAuthCode) {
 		return "AUTH_CODE_INVALID"
-	case "account is disabled":
+	}
+	if errors.Is(err, appstore.ErrInvalidCredentials) || rejectedCredentials(err) {
+		// With a submitted code, the rejection may refer to either part.
+		if authCode != "" {
+			return "AUTH_VERIFICATION_FAILED"
+		}
+		return "INVALID_CREDENTIALS"
+	}
+	if err.Error() == "account is disabled" {
 		return "ACCOUNT_DISABLED"
 	}
+	return "AUTH_FAILED"
+}
 
+func rejectedCredentials(err error) bool {
 	// Upstream's login result type is private, but Error.Metadata exposes its
 	// structured response. Inspect only the failure code, never log metadata or
 	// infer a credential failure from HTTP status or localized message text.
@@ -41,14 +50,7 @@ func loginErrorCode(err error, authCode string) string {
 	if errors.As(err, &appleError) {
 		var result struct{ Data struct{ FailureType string } }
 		data, encodeErr := json.Marshal(appleError.Metadata)
-		if encodeErr == nil && json.Unmarshal(data, &result) == nil && result.Data.FailureType == appstore.FailureTypeInvalidCredentials {
-			if authCode != "" {
-				// The server saw password+code; it cannot identify which part
-				// was rejected. Preserve that distinction from a bad password.
-				return "AUTH_VERIFICATION_FAILED"
-			}
-			return "INVALID_CREDENTIALS"
-		}
+		return encodeErr == nil && json.Unmarshal(data, &result) == nil && result.Data.FailureType == appstore.FailureTypeInvalidCredentials
 	}
-	return "AUTH_FAILED"
+	return false
 }

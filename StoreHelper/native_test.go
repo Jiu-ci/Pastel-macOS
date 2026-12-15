@@ -14,7 +14,7 @@ import (
 func TestNativeFinalizationPreservesMetadataTypesAndRawArchive(t *testing.T) {
 	dir := t.TempDir()
 	raw := filepath.Join(dir, "download.ipa.tmp")
-	output := filepath.Join(dir, "final.ipa")
+	output := filepath.Join(dir, "download.ipa")
 	file, err := os.Create(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestNativeFinalizationPreservesMetadataTypesAndRawArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(output+".tmp", make([]byte, 1024*1024), 0600); err != nil {
+	if err = os.WriteFile(output, make([]byte, 1024*1024), 0600); err != nil {
 		t.Fatal(err)
 	}
 	_, err = appstore.FinalizeNativeDownload(appstore.NativeDownloadPlan{Payload: payload}, appstore.Account{Email: "panghu@example.invalid"}, raw, "", output)

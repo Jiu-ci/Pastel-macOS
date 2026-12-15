@@ -1072,11 +1072,13 @@ private final class IBeamCursorRectView: NSView {
 }
 
 enum StoreOperationPhase: String {
-    case waiting, preparing, authenticating, authorizing, transferring, packaging
+    case waiting, waitingDownload, waitingPackaging, preparing, authenticating, authorizing, transferring, packaging
 
     var title: String {
         switch self {
         case .waiting: String(localized: "等待认证")
+        case .waitingDownload: String(localized: "等待下载")
+        case .waitingPackaging: String(localized: "等待处理")
         case .preparing: String(localized: "准备中")
         case .authenticating: String(localized: "认证中")
         case .authorizing: String(localized: "认证中")
@@ -1088,6 +1090,8 @@ enum StoreOperationPhase: String {
     var message: String {
         switch self {
         case .waiting: String(localized: "正在等待其他任务完成认证…")
+        case .waitingDownload: String(localized: "等待下载")
+        case .waitingPackaging: String(localized: "等待处理")
         case .preparing: String(localized: "首次使用正在准备 Apple 认证组件，可能需要几分钟…")
         case .authenticating: String(localized: "正在登录并验证 Apple 账户…")
         case .authorizing: String(localized: "正在登录并验证 Apple 账户…")
@@ -2069,7 +2073,8 @@ final class DownloadManager {
             if let sessions = Self.sessionDirectoryURL() { environment["IPA_SESSION_DIR"] = sessions.path }
             let spec = NativeDownloadSpec(id: id, directory: URL(fileURLWithPath: config.downloadDir), workspace: workspace,
                 node: runtime.nodeURL, project: runtime.projectURL, environment: environment, credentials: input.data,
-                email: config.appleAccount, removeUpdates: config.removeAppStoreUpdateMetadata)
+                email: config.appleAccount, removeUpdates: config.removeAppStoreUpdateMetadata,
+                displayAppName: config.displayAppName, displayVersion: config.displayVersion)
             let generation = UUID()
             nativeGenerations[id] = generation
             nativeTasks[id] = Task { [weak self] in
@@ -2094,6 +2099,8 @@ final class DownloadManager {
         let previousProgress = job.progress
         switch event {
         case .waiting: job.phase = .waiting
+        case .waitingDownload: job.phase = .waitingDownload
+        case .waitingPackaging: job.phase = .waitingPackaging
         case .authenticating: job.phase = .authenticating
         case let .transferring(received, total):
             job.phase = .transferring
@@ -6766,6 +6773,8 @@ struct RetryingAsyncImage<Content: View, Placeholder: View>: View {
 }
 
 struct DownloadProgressPill: View {
+    @Namespace private var glassNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double?
     var isPackaging: Bool = false
     var phase: StoreOperationPhase?
@@ -6789,55 +6798,74 @@ struct DownloadProgressPill: View {
     }
 
     var body: some View {
-        // Glass is composited outside its ordinary view layer. Opacity-hidden
-        // controls can still appear above another glass surface, so mount only
-        // the active controls. A new identity also replaces stale hit regions.
-        Group {
-            if isPaused {
-                HStack(spacing: 6) {
-                    Button { onResume?() } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 28, height: 26)
-                            .contentShape(Capsule())
+        ZStack {
+            PastelGlassContainer(spacing: 6) {
+                ZStack {
+                    if isPaused {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 28, height: 26)
+                                .pastelGlassEffect(tint: Color.accentColor.opacity(0.12), in: Capsule())
+                                .pastelGlassEffectID("primary", in: glassNamespace)
+                            Image(systemName: "trash")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.red)
+                                .frame(width: 28, height: 26)
+                                .pastelGlassEffect(tint: Color.red.opacity(0.08), in: Capsule())
+                                .pastelGlassEffectID("cancel", in: glassNamespace)
+                        }
+                        .transition(.blurReplace)
+                    } else {
+                        progressBody
+                            .pastelGlassEffect(tint: Color.accentColor.opacity(0.12), in: Capsule())
+                            .pastelGlassEffectID("primary", in: glassNamespace)
+                            .transition(.blurReplace)
                     }
-                    .buttonStyle(.plain)
-                    .pastelGlassEffect(tint: Color.accentColor.opacity(0.12), interactive: true, in: Capsule())
-                    .pastelHelp(String(localized: "继续下载"))
-                    .accessibilityLabel(String(localized: "继续下载"))
-
-                    Button { onCancel?() } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.red)
-                            .frame(width: 28, height: 26)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .pastelGlassEffect(tint: Color.red.opacity(0.08), interactive: true, in: Capsule())
-                    .pastelHelp(String(localized: "取消下载"))
-                    .accessibilityLabel(String(localized: "取消下载"))
                 }
-            } else if let onPause {
-                Button(action: onPause) { progressBody }
-                    .buttonStyle(.plain)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: isPaused)
+
+            // Animated visuals never own hit regions. The current state's
+            // buttons are available immediately while the system morph runs.
+            Group {
+                if isPaused {
+                    HStack(spacing: 6) {
+                        Button { onResume?() } label: {
+                            Color.clear.frame(width: 28, height: 26).contentShape(Capsule())
+                        }
+                        .pastelHelp(String(localized: "继续下载"))
+                        .accessibilityLabel(String(localized: "继续下载"))
+                        Button { onCancel?() } label: {
+                            Color.clear.frame(width: 28, height: 26).contentShape(Capsule())
+                        }
+                        .pastelHelp(String(localized: "取消下载"))
+                        .accessibilityLabel(String(localized: "取消下载"))
+                    }
+                } else if let onPause {
+                    Button(action: onPause) {
+                        Color.clear.frame(width: 58, height: 26).contentShape(Capsule())
+                    }
                     .pastelHelp(String(localized: "暂停下载"))
                     .accessibilityLabel(String(localized: "暂停下载"))
                     .accessibilityValue(progressPercent.map { "\($0)%" } ?? phase?.title ?? String(localized: "下载中"))
-            } else {
-                progressBody
+                } else {
+                    Color.clear.frame(width: 58, height: 26)
+                        .accessibilityLabel(progressPercent.map { "\($0)%" } ?? phase?.title ?? String(localized: "下载中"))
+                }
+            }
+            .buttonStyle(.plain)
+            .id(isPaused)
+            .transition(.identity)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
             }
         }
-        .id(isPaused)
-        .transition(.identity)
         .frame(width: 62, height: 26)
-        .transaction { transaction in
-            // Do not keep an outgoing interactive glass layer alive during a
-            // crossfade, including animations inherited from a list row.
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
     }
 
     private var progressBody: some View {
@@ -6864,7 +6892,6 @@ struct DownloadProgressPill: View {
         }
         .frame(width: 58, height: 26)
         .clipShape(Capsule())
-        .pastelGlassEffect(tint: Color.accentColor.opacity(0.12), interactive: true, in: Capsule())
     }
 
     @ViewBuilder
@@ -6872,7 +6899,7 @@ struct DownloadProgressPill: View {
         if let progressPercent {
             Text("\(progressPercent)%")
                 .contentTransition(.numericText(value: Double(progressPercent)))
-                .animation(.smooth(duration: 0.28), value: progressPercent)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: progressPercent)
                 .foregroundStyle(foregroundStyle)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
@@ -7825,10 +7852,25 @@ struct AccountVerificationView: View {
 }
 
 struct StorageSettingsView: View {
+    @AppStorage("maximumConcurrentDownloads") private var maximumConcurrentDownloads = 3
     @AppStorage("downloadDir") private var downloadDir = ""
 
     var body: some View {
         SettingsContentPane(tab: .storage) {
+            SettingsGroupBox(String(localized: "下载")) {
+                Stepper(value: $maximumConcurrentDownloads, in: 1...10) {
+                    HStack {
+                        Text(String(localized: "同时下载数量"))
+                        Spacer()
+                        Text("\(maximumConcurrentDownloads)").monospacedDigit()
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .onChange(of: maximumConcurrentDownloads) { _, value in
+                    Task { await NativeDownloadEngine.shared.setDownloadLimit(value) }
+                }
+            }
             SettingsGroupBox(String(localized: "下载文件")) {
                 HStack(alignment: .center, spacing: 16) {
                     Text(String(localized: "保存目录"))

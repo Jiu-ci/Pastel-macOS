@@ -32,6 +32,8 @@
 - 活跃登录/下载路径为 Swift → Node → `StoreHelper`。上游新认证流程依赖 helper；不能只合并 Swift/JS 而遗漏 helper 或继续运行旧二进制。
 - `StoreHelper/go.mod` 固定 Go 工具链及 ipatool 依赖；更新源码或依赖后执行 `sh Scripts/BuildStoreHelper.sh`，提交重新生成的 `node/bin/store-helper.gz`。
 - 通过 `Scripts/StoreHelperGo.py` 构建和测试。入口检查 Go 实际解析到的 `StoreHelper/ipatool/`、`StoreHelper/upstream.json` 的固定版本和修订，以及公共镜像分段读取源码的 SHA-256。该版本已在探测和后续请求中设置专用 User-Agent。升级时重新审查这些请求、Range 和长度校验及资源摘要，运行资源回归与在线冷启动测试。
+- 监控候选源码时，`Scripts/CheckStoreUpstream.py` 仅在上游并行下载测试的 SHA-256 与已审核版本一致时保留本地测试补丁。上游测试有变动时先审查差异，保留原断言和按客户端发起顺序记录请求的修复，再更新摘要。监控结果写入 Actions 摘要；未启用 Issues 时不调用 Issue 接口，不忽略兼容性或 API 错误。
+- 登录优先识别上游结构化验证码与凭据错误；已提交验证码时，凭据被拒不能直接断定密码错误。原生下载打包使用上游单次写入元数据与授权文件的接口，不得用 `目标文件名 + .tmp` 覆盖或删除可续传原文件。
 - helper 构建必须显式指定 macOS 15 的 C 编译和链接目标。上游预编译文件即使能启动，也不能直接当作 macOS 15 兼容文件使用。
 - `Scripts/VerifyMacOSCompatibility.py` 检查 App、Node、SAP signer 和 store-helper 的 arm64 架构及 Mach-O 最低系统版本，不能通过修改 Mach-O 头或跳过检查掩盖不兼容。
 - 保留内嵌 Node 的 JIT 权限、helper 所需权限及从内向外的签名顺序；不要给所有可执行文件套用同一份权限。
